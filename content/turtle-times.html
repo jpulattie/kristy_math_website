@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turtle Times</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Comic Sans MS","Chalkboard SE","Trebuchet MS",sans-serif;background:#e4f6f1;color:#173b35}
+header{text-align:center;padding:10px 12px 0}
+h1{margin:0;font-size:1.8rem}
+.bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin:8px 0}
+button{font:inherit;border:2px solid #1d6f5f;background:#fff;color:#173b35;border-radius:10px;padding:8px 14px;cursor:pointer}
+button.on{background:#1d6f5f;color:#fff}
+input{font:inherit;width:5.2em;padding:6px;border:2px solid #9cc9bd;border-radius:8px;text-align:center}
+main{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;align-items:flex-start;padding:8px 16px 30px}
+.card{background:#fff;border-radius:16px;padding:14px;box-shadow:0 3px 10px #0002}
+#grid{display:grid;grid-template-columns:repeat(6,48px);gap:3px 2px;justify-content:center}
+.c{height:48px;display:flex;align-items:center;justify-content:center;font-size:2rem;position:relative;border-radius:8px;border:2px solid transparent}
+.c.small{height:32px;font-size:1.15rem;color:#b4531a}
+.c.line{border-bottom:4px solid #173b35;border-radius:0}
+.c.use{background:#ffe27a}
+.c.active{border:3px dashed #e8590c;background:#fff4e6}
+.c.done-digit::after{content:"🐢";position:absolute;font-size:2rem;color:#000}
+.c.done-digit{color:#0000}
+.c.crossed{text-decoration:line-through;opacity:.4}
+.coach{width:320px;max-width:100%;text-align:center}
+#say{font-size:1.25rem;min-height:5.6em;margin:4px 0}
+#typed{font-size:2rem;border:3px solid #e8590c;border-radius:10px;min-height:56px;margin:6px auto;width:130px;line-height:50px}
+#msg{min-height:1.5em;font-weight:bold}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+#pad button{font-size:1.5rem;padding:10px}
+#next{font-size:1.3rem;margin-top:8px;background:#e8590c;border-color:#e8590c;color:#fff}
+.shake{animation:sh .3s}
+@keyframes sh{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>🐢 Turtle Times</h1>
+  <div class="bar">
+    <button id="m2" class="on">2 × 2</button><button id="m3">3 × 2</button>
+    <button id="help" class="on">Coach help: ON</button>
+    <button id="snd">Sound: ON</button>
+  </div>
+  <div class="bar">
+    Your own problem: <input id="ua" inputmode="numeric" maxlength="3" aria-label="Top number"> × <input id="ub" inputmode="numeric" maxlength="2" aria-label="Bottom number">
+    <button id="go">Start it</button><button id="new">New random</button>
+  </div>
+  <div>⭐ Solved: <b id="solved">0</b> &nbsp; 🔥 Perfect in a row: <b id="streak">0</b></div>
+</header>
+<main>
+  <div class="card"><div id="grid"></div></div>
+  <div class="card coach">
+    <div id="say" aria-live="polite"></div>
+    <div id="typed"></div>
+    <div id="msg" aria-live="polite"></div>
+    <div id="pad"></div>
+    <button id="next" hidden>Next problem ➜</button>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const COLS=6, ROWS=['c2','c1','top','bot','ca','p1','p2','ans'];
+const PLACE=['ones','tens','hundreds','thousands','ten thousands'];
+let size=2, coach=true, sound=true, steps=[], i=0, typed='', mistakes=0, wrongHere=0, solved=0, streak=0, A, B, cells={};
+
+const rand=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const digits=n=>String(n).split('').reverse().map(Number); // index 0 = ones
+const key=(r,p)=>r+':'+p;
+
+function randomProblem(){
+  let a=''; for(let k=0;k<size;k++) a+=rand(k?0:1,9);
+  start(+a, rand(2,9)*10+rand(2,9));
+}
+
+function build(){
+  const g=$('grid'); g.innerHTML=''; cells={};
+  for(const r of ROWS) for(let col=0;col<COLS;col++){
+    const p=COLS-1-col, d=document.createElement('div');
+    d.className='c'+(['c1','c2','ca'].includes(r)?' small':'')+(r==='bot'||r==='p2'?' line':'');
+    cells[key(r,p)]=d; g.appendChild(d);
+  }
+  digits(A).forEach((v,p)=>cells[key('top',p)].textContent=v);
+  digits(B).forEach((v,p)=>cells[key('bot',p)].textContent=v);
+  cells[key('bot',3)].textContent='×';
+}
+
+// A step is either a question (ans) or an action that runs by itself (run)
+function plan(){
+  const s=[], a=digits(A), b=digits(B), rows=[];
+  const ask=(ans,say,o={})=>s.push({ans:String(ans),say,...o});
+  for(let t=0;t<2;t++){
+    const row=t?'p2':'p1', crow=t?'c2':'c1', m=b[t];
+    if(t){
+      s.push({run:()=>{
+        cells[key('bot',0)].classList.add('done-digit');
+        for(let p=0;p<6;p++) cells[key('c1',p)].classList.add('crossed');
+      }});
+      ask(0,`🐢 The turtle hides the <b>${b[0]}</b> because we are done with it.<br>Now the turtle lays an <b>egg</b> 🥚. Type <b>0</b> in the ones place.`,
+        {cell:key(row,0), show:'0', use:[key('bot',1)]});
+    }
+    let carry=0;
+    a.forEach((n,p)=>{
+      const pos=p+t, last=p===a.length-1, fact=m*n, total=fact+carry;
+      const use=[key('bot',t),key('top',p)];
+      if(coach){
+        ask(fact,`Multiply: <b>${m} × ${n}</b> = ?`,{use});
+        if(carry) ask(total,`Now add the number you carried:<br><b>${fact} + ${carry}</b> = ?`,{use:[key(crow,p)]});
+      }
+      const how=carry&&!coach?' (Don\'t forget what you carried!)':'';
+      ask(total%10, coach
+          ? (total>9?`You got <b>${total}</b>. Write the <b>ones digit</b> in the orange box.`:`Write <b>${total}</b> in the orange box.`)
+          : `What digit goes in the orange box?${how}`,
+        {cell:key(row,pos), use});
+      carry=Math.floor(total/10);
+      if(carry){
+        if(last) ask(carry, coach?`No more numbers on top, so write the <b>${carry}</b> right next to it.`:'What goes in the next box?',{cell:key(row,pos+1),use});
+        else ask(carry, coach?`Now <b>carry</b> the <b>${carry}</b> up top.`:'What do you carry?',{cell:key(crow,p+1),use});
+      }
+    });
+    rows.push(A*m*(t?10:1));
+  }
+  const total=A*B, len=String(total).length;
+  let carry=0;
+  for(let p=0;p<len;p++){
+    const col=rows.map((v,r)=>({v:Math.floor(v/10**p)%10, k:key(r?'p2':'p1',p), has:v>=10**p||p===0})).filter(x=>x.has);
+    const nums=col.map(x=>x.v); if(carry) nums.push(carry);
+    const sum=nums.reduce((x,y)=>x+y,0), use=col.map(x=>x.k).concat(carry?[key('ca',p)]:[]);
+    const intro=p===0?'🐢 Time to <b>add</b>!<br>':'';
+    if(coach && nums.length>1) ask(sum,`${intro}Add the ${PLACE[p]}:<br><b>${nums.join(' + ')}</b> = ?`,{use});
+    ask(sum%10, coach?`${nums.length>1?'':intro+'Bring it down. '}Write <b>${sum%10}</b> in the orange box.`:`${intro}Add this column. What goes in the box?`,{cell:key('ans',p),use});
+    carry=Math.floor(sum/10);
+    if(carry){
+      if(p===len-1) ask(carry,'Write the last number.',{cell:key('ans',p+1),use});
+      else ask(carry, coach?`Carry the <b>${carry}</b> to the next column.`:'What do you carry?',{cell:key('ca',p+1),use});
+    }
+  }
+  return s;
+}
+
+function start(a,b){
+  A=a; B=b; build(); steps=plan(); i=0; mistakes=0;
+  $('next').hidden=true; $('pad').hidden=false; $('typed').hidden=false; $('msg').textContent='';
+  show();
+}
+
+function clearMarks(){Object.values(cells).forEach(c=>c.classList.remove('use','active'))}
+
+function show(){
+  while(i<steps.length && steps[i].run) steps[i++].run();
+  clearMarks(); typed=''; wrongHere=0; $('typed').textContent='';
+  if(i>=steps.length) return finish();
+  const s=steps[i];
+  if(coach||s.cell) (s.use||[]).forEach(k=>cells[k].classList.add('use'));
+  if(s.cell) cells[s.cell].classList.add('active');
+  $('say').innerHTML=s.say;
+}
+
+function finish(){
+  solved++; streak=mistakes?0:streak+1;
+  $('solved').textContent=solved; $('streak').textContent=streak;
+  $('say').innerHTML=`🎉 <b>You did it!</b><br>${A} × ${B} = <b>${(A*B).toLocaleString('en-US')}</b><br>${mistakes?'Great job sticking with it!':'PERFECT! No mistakes! 🌟'}`;
+  $('msg').textContent=''; $('pad').hidden=true; $('typed').hidden=true; $('next').hidden=false;
+  tune([523,659,784,1047]);
+}
+
+let ctx;
+function tune(notes){
+  if(!sound) return;
+  try{
+    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+    notes.forEach((f,n)=>{
+      const o=ctx.createOscillator(), g=ctx.createGain(), t=ctx.currentTime+n*.11;
+      o.frequency.value=f; g.gain.setValueAtTime(.12,t); g.gain.exponentialRampToValueAtTime(.001,t+.14);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+.15);
+    });
+  }catch(e){}
+}
+
+function press(k){
+  if(i>=steps.length) return;
+  const s=steps[i];
+  if(k==='⌫'){typed=typed.slice(0,-1)}
+  else if(typed.length<s.ans.length){typed+=k}
+  $('typed').textContent=typed;
+  if(typed.length<s.ans.length) return;
+  if(typed===s.ans){
+    if(s.cell) cells[s.cell].textContent=s.ans;
+    tune([784]); $('msg').textContent=['Yes! ✅','Nice! 🐢','You got it! ⭐'][rand(0,2)];
+    i++; show();
+  }else{
+    mistakes++; wrongHere++; tune([180,150]);
+    $('msg').textContent= wrongHere>=3?`Hint: the answer is ${s.ans}. Type it in.`:'Oops, try again!';
+    typed=''; $('typed').textContent='';
+    const t=$('typed'); t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake');
+  }
+}
+
+['1','2','3','4','5','6','7','8','9','⌫','0'].forEach(k=>{
+  const b=document.createElement('button'); b.textContent=k; b.onclick=()=>press(k);
+  if(k==='0') b.style.gridColumn='span 2';
+  $('pad').appendChild(b);
+});
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT') return;
+  if(/^[0-9]$/.test(e.key)) press(e.key);
+  else if(e.key==='Backspace'){e.preventDefault(); press('⌫')}
+  else if(e.key==='Enter' && !$('next').hidden && e.target.tagName!=='BUTTON') randomProblem();
+});
+function setSize(n){size=n; $('m2').classList.toggle('on',n===2); $('m3').classList.toggle('on',n===3); randomProblem()}
+$('m2').onclick=()=>setSize(2);
+$('m3').onclick=()=>setSize(3);
+$('help').onclick=()=>{coach=!coach; $('help').textContent='Coach help: '+(coach?'ON':'OFF'); $('help').classList.toggle('on',coach); start(A,B)};
+$('snd').onclick=()=>{sound=!sound; $('snd').textContent='Sound: '+(sound?'ON':'OFF')};
+$('new').onclick=$('next').onclick=()=>{randomProblem(); document.activeElement.blur()};
+$('go').onclick=()=>{
+  const a=$('ua').value.trim(), b=$('ub').value.trim();
+  if(!/^\d{2,3}$/.test(a)||!/^\d{2}$/.test(b)||+a<10||+b<10){$('msg').textContent='Top: 2 or 3 digits. Bottom: 2 digits.'; return}
+  start(+a,+b); document.activeElement.blur();
+};
+randomProblem();
+</script>
+</body>
+</html>
